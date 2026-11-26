@@ -1,12 +1,12 @@
 import os
 
-os.environ["DATABASE_URL"] = "postgresql+psycopg://shubhamkumarjha@localhost:5432/jobtracker_test"
+os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://shubhamkumarjha@localhost:5432/jobtracker_test")
 
-import pytest
-from fastapi.testclient import TestClient
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
 
-from main import app
-from database import engine, Base
+from app.db.session import Base, engine  # noqa: E402
+from app.main import app  # noqa: E402
 
 
 @pytest.fixture
