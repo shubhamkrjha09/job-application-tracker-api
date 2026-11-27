@@ -1,6 +1,6 @@
 import enum
 
-from sqlalchemy import Column, Date, DateTime, Enum, Integer, String, Text, func
+from sqlalchemy import Column, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, func
 
 from app.db.session import Base
 
@@ -12,10 +12,21 @@ class ApplicationStatus(str, enum.Enum):
     REJECTED = "Rejected"
 
 
+class UserDB(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(String(320), nullable=False, unique=True)
+    hashed_password = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class ApplicationDB(Base):
     __tablename__ = "applications"
+    __table_args__ = (Index("ix_applications_user_id", "user_id"),)
 
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     company = Column(String(200), nullable=False)
     role = Column(String(200), nullable=False)
     status = Column(

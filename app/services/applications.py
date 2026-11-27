@@ -1,5 +1,9 @@
-"""Business logic for job applications. No FastAPI imports here, so it is easy to test."""
+"""Business logic for job applications. No FastAPI imports here, so it is easy to test.
 
+Every function takes the owner's user id: a user can only ever see or change their own rows.
+"""
+
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import ApplicationDB, ApplicationStatus
@@ -13,20 +17,26 @@ def _to_db_values(data: dict) -> dict:
     return data
 
 
-def list_applications(db: Session, status: ApplicationStatus | None = None) -> list[ApplicationDB]:
-    query = db.query(ApplicationDB)
+def list_applications(
+    db: Session, user_id: int, status: ApplicationStatus | None = None
+) -> list[ApplicationDB]:
+    query = select(ApplicationDB).where(ApplicationDB.user_id == user_id)
     if status is not None:
-        query = query.filter(ApplicationDB.status == status)
-    return query.all()
+        query = query.where(ApplicationDB.status == status)
+    return list(db.scalars(query.order_by(ApplicationDB.id)))
 
 
-def get_application(db: Session, application_id: int) -> ApplicationDB | None:
-    return db.get(ApplicationDB, application_id)
+def get_application(db: Session, user_id: int, application_id: int) -> ApplicationDB | None:
+    return db.scalar(
+        select(ApplicationDB).where(
+            ApplicationDB.id == application_id, ApplicationDB.user_id == user_id
+        )
+    )
 
 
-def create_application(db: Session, data: ApplicationCreate) -> ApplicationDB:
+def create_application(db: Session, user_id: int, data: ApplicationCreate) -> ApplicationDB:
     values = _to_db_values(data.model_dump(exclude_none=True))
-    row = ApplicationDB(**values, status=ApplicationStatus.APPLIED)
+    row = ApplicationDB(**values, user_id=user_id, status=ApplicationStatus.APPLIED)
     db.add(row)
     db.commit()
     db.refresh(row)

@@ -90,6 +90,16 @@ fastapi dev main.py
 
 If your database already has the `applications` table from an older version, mark it once with `alembic stamp 0001` and then run `alembic upgrade head`.
 
+## Accounts and login
+
+Every application belongs to a user, and each user only ever sees their own.
+
+1. `POST /auth/register` with `{"email": "...", "password": "..."}` (password: 8+ characters)
+2. `POST /auth/login` (form fields `username` = your email, `password`) returns a JWT that expires after 30 minutes
+3. Send it as `Authorization: Bearer <token>` on every `/applications` request. In `/docs`, click **Authorize** and log in.
+
+Passwords are hashed with Argon2. Asking for another user's application returns 404, so the API never reveals that it exists. Set `JWT_SECRET` (32+ characters) in every real environment; the app refuses to start with a shorter one.
+
 ## Running the tests
 
 ```bash
@@ -97,9 +107,8 @@ pip install -r requirements-dev.txt
 pytest --cov=app
 ```
 
-The tests use a separate `jobtracker_test` database (or `TEST_DATABASE_URL`). The schema is built with the real Alembic migrations, and each test runs in a transaction that is rolled back, so tests never see each other's data. 25 tests, ~97% coverage.
+The tests use a separate `jobtracker_test` database (or `TEST_DATABASE_URL`). The schema is built with the real Alembic migrations, and each test runs in a transaction that is rolled back, so tests never see each other's data. 40 tests, ~98% coverage.
 
 ## What I'd add next
 
-- User accounts with login, so each person sees only their own applications
 - Docker setup
