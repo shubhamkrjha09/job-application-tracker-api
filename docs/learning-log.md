@@ -23,3 +23,14 @@
 - **Why migrations in tests:** if a migration is broken, the tests fail before it ever reaches production.
 - **Why rollback per test:** faster than dropping tables each time, and no test depends on another's data (`test_list_is_empty_at_start` proves it).
 - **Worth saying in an interview:** I test the database CHECK constraint directly, because Pydantic only protects the API path; the database protects every path.
+
+## Step 5 — JWT auth and per-user data
+- **What:** `users` table; `/auth/register` (201, 409 on duplicate email), `/auth/login` (OAuth2 password form → JWT, 30 min), `/auth/me`. Passwords hashed with Argon2 (pwdlib). Every `/applications` route needs a token, and every query filters by `user_id`. Migration `0003` adds `users` and a NOT NULL `user_id` foreign key with an index. 25 → 40 tests, 98% coverage.
+- **Decisions to explain:**
+  - Another user's application returns **404, not 403**, so an attacker can't learn which ids exist.
+  - Login with an unknown email still runs a hash check against a dummy hash, so response time doesn't reveal which emails are registered.
+  - Emails are stored lower-case, so `Alice@x.com` and `alice@x.com` are the same account.
+  - `JWT_SECRET` must be 32+ characters (HS256 key length); the app refuses to start otherwise. PyJWT's warning in the tests is how I found this.
+  - Old rows had no owner (the API used to be public), so `0003` deletes them before making `user_id` NOT NULL. Fine for demo data; with real users I'd assign them to an account instead.
+- **Tests that prove it:** expired token, token signed with another secret, garbage token → 401; Bob can't read, update or delete Alice's application (404) and her row is unchanged.
+- **Interview questions to expect:** "Where would you store the token in a browser?", "How would you add refresh tokens?", "Why not sessions?" (stateless API, easy to scale behind a load balancer; trade-off: can't revoke a JWT before it expires without a denylist).
