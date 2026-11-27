@@ -75,6 +75,17 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+### With Docker (easiest)
+
+```bash
+cp .env.example .env        # set JWT_SECRET to 32+ random characters
+docker compose up --build   # API + PostgreSQL; migrations run on startup
+```
+
+Open http://localhost:8000/docs. Data lives in the `pgdata` volume, so it survives restarts (`docker compose down -v` deletes it).
+
+### Without Docker
+
 Make sure PostgreSQL is running and has a database called `jobtracker`. By default the app connects to it on `localhost`. To use a different database, set:
 
 ```bash
@@ -127,4 +138,3 @@ The tests use a separate `jobtracker_test` database (or `TEST_DATABASE_URL`). Th
 
 ## What I'd add next
 
-- Docker setup
