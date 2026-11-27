@@ -1,11 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.db.models import ApplicationStatus, UserDB
 from app.db.session import get_db
-from app.schemas.application import Application, ApplicationCreate, ApplicationUpdate
+from app.schemas.application import Application, ApplicationCreate, ApplicationPage, ApplicationUpdate
 from app.services import applications as service
+from app.services.applications import SortKey
 
 router = APIRouter(
     prefix="/applications",
@@ -22,13 +23,18 @@ def _get_or_404(db: Session, user: UserDB, application_id: int):
     return row
 
 
-@router.get("", response_model=list[Application])
+@router.get("", response_model=ApplicationPage)
 def list_applications(
     status: ApplicationStatus | None = None,
+    company: str | None = Query(default=None, max_length=100, description="Case-insensitive search"),
+    sort: SortKey = "-created_at",
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     user: UserDB = Depends(get_current_user),
 ):
-    return service.list_applications(db, user.id, status)
+    items, total = service.list_applications(db, user.id, status, company, sort, limit, offset)
+    return ApplicationPage(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.get("/{application_id}", response_model=Application)

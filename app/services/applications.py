@@ -3,7 +3,9 @@
 Every function takes the owner's user id: a user can only ever see or change their own rows.
 """
 
-from sqlalchemy import select
+from typing import Literal
+
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import ApplicationDB, ApplicationStatus
@@ -17,13 +19,39 @@ def _to_db_values(data: dict) -> dict:
     return data
 
 
+SortKey = Literal["created_at", "-created_at", "applied_on", "-applied_on", "company", "-company"]
+
+_SORT_COLUMNS = {
+    "created_at": ApplicationDB.created_at,
+    "applied_on": ApplicationDB.applied_on,
+    "company": ApplicationDB.company,
+}
+
+
 def list_applications(
-    db: Session, user_id: int, status: ApplicationStatus | None = None
-) -> list[ApplicationDB]:
+    db: Session,
+    user_id: int,
+    status: ApplicationStatus | None = None,
+    company: str | None = None,
+    sort: SortKey = "-created_at",
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[list[ApplicationDB], int]:
+    """Return one page of the user's applications and the total number that match."""
     query = select(ApplicationDB).where(ApplicationDB.user_id == user_id)
     if status is not None:
         query = query.where(ApplicationDB.status == status)
-    return list(db.scalars(query.order_by(ApplicationDB.id)))
+    if company:
+        query = query.where(ApplicationDB.company.ilike(f"%{company}%"))
+
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+
+    column = _SORT_COLUMNS[sort.lstrip("-")]
+    order = column.desc() if sort.startswith("-") else column.asc()
+    # id as a tie-breaker keeps pages stable when many rows share the same sort value.
+    tie_breaker = ApplicationDB.id.desc() if sort.startswith("-") else ApplicationDB.id.asc()
+    rows = db.scalars(query.order_by(order, tie_breaker).limit(limit).offset(offset))
+    return list(rows), total
 
 
 def get_application(db: Session, user_id: int, application_id: int) -> ApplicationDB | None:

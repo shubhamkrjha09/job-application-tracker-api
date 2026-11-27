@@ -40,3 +40,10 @@ class ApplicationUpdate(BaseModel):
         if not self.model_fields_set:
             raise ValueError("Send at least one field to update")
         return self
+
+
+class ApplicationPage(BaseModel):
+    items: list[Application]
+    total: int
+    limit: int
+    offset: int

@@ -72,8 +72,8 @@ def test_token_signed_with_other_secret_is_401(anon_client):
 def test_users_only_see_their_own_applications(client, other_client):
     client.post("/applications", json={"company": "AliceCo", "role": "SDE"})
     other_client.post("/applications", json={"company": "BobCo", "role": "SDE"})
-    assert [a["company"] for a in client.get("/applications").json()] == ["AliceCo"]
-    assert [a["company"] for a in other_client.get("/applications").json()] == ["BobCo"]
+    assert [a["company"] for a in client.get("/applications").json()["items"]] == ["AliceCo"]
+    assert [a["company"] for a in other_client.get("/applications").json()["items"]] == ["BobCo"]
 
 
 def test_cannot_read_change_or_delete_another_users_application(client, other_client):

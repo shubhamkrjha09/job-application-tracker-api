@@ -34,3 +34,11 @@
   - Old rows had no owner (the API used to be public), so `0003` deletes them before making `user_id` NOT NULL. Fine for demo data; with real users I'd assign them to an account instead.
 - **Tests that prove it:** expired token, token signed with another secret, garbage token → 401; Bob can't read, update or delete Alice's application (404) and her row is unchanged.
 - **Interview questions to expect:** "Where would you store the token in a browser?", "How would you add refresh tokens?", "Why not sessions?" (stateless API, easy to scale behind a load balancer; trade-off: can't revoke a JWT before it expires without a denylist).
+
+## Step 6 — Pagination, filters, sorting and indexes
+- **What:** `GET /applications` returns `{items, total, limit, offset}` with `status`, `company` search, `sort` and `limit`/`offset` (limit capped at 100). Migration `0004` adds `(user_id, created_at, id)` and `(user_id, status, created_at, id)` indexes, and drops a duplicate primary-key index plus the now-redundant `user_id` index. 40 → 51 tests.
+- **Measured, not guessed:** `scripts/benchmark_list_query.py` seeds 100k rows and runs `EXPLAIN ANALYZE` 50× per query. Default page 0.496 → 0.015 ms (~33×); status filter 0.327 → 0.014 ms; count 0.282 → 0.023 ms (index-only scan). See `docs/perf.md`.
+- **Why `id` is in the sort and the index:** many rows can share the same `created_at`; without a tie-breaker the order between pages isn't guaranteed and a row can appear twice or be skipped.
+- **Why limit ≤ 100:** one request can't ask the database for a million rows.
+- **Trade-off I'd mention:** offset pagination is simple but deep pages get slower (`OFFSET 100000` still walks those rows). Keyset pagination (`WHERE (created_at, id) < (:last_created_at, :last_id)`) fixes that; not needed at this size.
+- **Not indexed on purpose:** `company ILIKE '%x%'` can't use a B-tree index. If search got slow I'd add a `pg_trgm` GIN index.

@@ -23,9 +23,14 @@ class UserDB(Base):
 
 class ApplicationDB(Base):
     __tablename__ = "applications"
-    __table_args__ = (Index("ix_applications_user_id", "user_id"),)
+    __table_args__ = (
+        # Match the list queries: filter by user (and status), newest first, id as tie-breaker.
+        # The leading user_id column also serves the foreign key.
+        Index("ix_applications_user_created", "user_id", "created_at", "id"),
+        Index("ix_applications_user_status_created", "user_id", "status", "created_at", "id"),
+    )
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     company = Column(String(200), nullable=False)
     role = Column(String(200), nullable=False)
