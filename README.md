@@ -107,6 +107,15 @@ Passwords are hashed with Argon2. Asking for another user's application returns 
 
 Composite indexes on `(user_id, [status,] created_at, id)` let Postgres read a page straight from the index: on 100k rows the default page went from 0.50 ms to 0.015 ms (~33×). Details and method in [docs/perf.md](docs/perf.md).
 
+## Errors, logs and health
+
+- **One error shape** for every error:
+  `{"error": {"code": "not_found", "message": "Application not found", "request_id": "..."}}`.
+  Validation errors (422) also list each failing field in `details`. Unexpected errors return a plain 500 and never leak internals; the stack trace goes to the logs.
+- **Request IDs:** every response has an `X-Request-ID` header (a safe incoming one is kept, otherwise generated). The same id is in the error body and in every log line, so one id finds everything about a request.
+- **JSON logs:** one line per request with method, path, status and `duration_ms`. Set `LOG_LEVEL` to change verbosity.
+- **`GET /health`:** 200 `{"status": "ok", "database": "ok"}`, or 503 if the database can't be reached. No login needed, for load balancers and uptime checks.
+
 ## Running the tests
 
 ```bash
@@ -114,7 +123,7 @@ pip install -r requirements-dev.txt
 pytest --cov=app
 ```
 
-The tests use a separate `jobtracker_test` database (or `TEST_DATABASE_URL`). The schema is built with the real Alembic migrations, and each test runs in a transaction that is rolled back, so tests never see each other's data. 51 tests, ~98% coverage.
+The tests use a separate `jobtracker_test` database (or `TEST_DATABASE_URL`). The schema is built with the real Alembic migrations, and each test runs in a transaction that is rolled back, so tests never see each other's data. 62 tests, ~98% coverage.
 
 ## What I'd add next
 

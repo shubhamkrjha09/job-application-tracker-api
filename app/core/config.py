@@ -9,6 +9,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://localhost:5432/jobtracker"
     app_name: str = "Job Application Tracker API"
+    log_level: str = "INFO"
 
     # Set a long random JWT_SECRET in every real environment
     # (e.g. `python -c "import secrets; print(secrets.token_urlsafe(48))"`).

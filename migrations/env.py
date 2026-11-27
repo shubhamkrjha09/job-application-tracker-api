@@ -12,7 +12,8 @@ config = context.config
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep the app's own loggers working when migrations run in the same process (tests).
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Use the app's own settings and models, so there is one source of truth
 # for the database URL and the table definitions.
