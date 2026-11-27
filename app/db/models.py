@@ -5,7 +5,7 @@ from sqlalchemy import Column, Date, DateTime, Enum, ForeignKey, Index, Integer,
 from app.db.session import Base
 
 
-class ApplicationStatus(str, enum.Enum):
+class ApplicationStatus(enum.StrEnum):
     APPLIED = "Applied"
     INTERVIEW = "Interview"
     OFFER = "Offer"

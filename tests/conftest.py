@@ -49,9 +49,9 @@ def db_session():
 
 def _login(test_client: TestClient, email: str, password: str = "correct-horse-1") -> None:
     test_client.post("/auth/register", json={"email": email, "password": password})
-    token = test_client.post(
-        "/auth/login", data={"username": email, "password": password}
-    ).json()["access_token"]
+    token = test_client.post("/auth/login", data={"username": email, "password": password}).json()[
+        "access_token"
+    ]
     test_client.headers["Authorization"] = f"Bearer {token}"
 
 
