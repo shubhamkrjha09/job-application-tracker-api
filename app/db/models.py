@@ -1,12 +1,42 @@
-from sqlalchemy import Column, Integer, String
+import enum
+
+from sqlalchemy import Column, Date, DateTime, Enum, Integer, String, Text, func
 
 from app.db.session import Base
+
+
+class ApplicationStatus(str, enum.Enum):
+    APPLIED = "Applied"
+    INTERVIEW = "Interview"
+    OFFER = "Offer"
+    REJECTED = "Rejected"
 
 
 class ApplicationDB(Base):
     __tablename__ = "applications"
 
     id = Column(Integer, primary_key=True, index=True)
-    company = Column(String, nullable=False)
-    role = Column(String, nullable=False)
-    status = Column(String, nullable=False, default="Applied")
+    company = Column(String(200), nullable=False)
+    role = Column(String(200), nullable=False)
+    status = Column(
+        # Stored as VARCHAR + CHECK constraint (not a native Postgres ENUM),
+        # so adding a new status later is a one-line migration.
+        Enum(
+            ApplicationStatus,
+            name="application_status",
+            native_enum=False,
+            create_constraint=True,
+            length=20,
+            values_callable=lambda e: [m.value for m in e],
+        ),
+        nullable=False,
+        default=ApplicationStatus.APPLIED,
+        server_default=ApplicationStatus.APPLIED.value,
+    )
+    applied_on = Column(Date, nullable=True, server_default=func.current_date())
+    job_url = Column(String(500), nullable=True)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
