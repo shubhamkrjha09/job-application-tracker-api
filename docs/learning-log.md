@@ -61,3 +61,10 @@
   - **`JWT_SECRET` is required** (`${JWT_SECRET:?...}`): Compose refuses to start without it, no insecure default sneaks into a deployment.
   - **Migrations on startup:** simple and fine for one instance. With several replicas I'd run migrations once as a separate release/job step so two containers don't race.
 - **How I verified without Docker on my laptop:** copied only the files the image contains into a clean folder, ran the exact start command against a brand-new empty database: all 4 migrations ran, then health, register, login, create and list worked, and the HEALTHCHECK command exited 0. The real `docker build` + `docker compose up` runs in CI (Step 9).
+
+## Step 9 — GitHub Actions CI
+- **What:** `.github/workflows/ci.yml` with two jobs. **test:** ruff lint + format check, 62 tests against a real PostgreSQL service container, coverage gate (≥ 90%, currently ~98%), `alembic check` (fails if someone changes a model without a migration). **docker** (runs only if tests pass): `docker compose up --build`, waits for `/health`, smoke-tests register → login → create → list with curl + jq, checks the container isn't running as root, prints logs on failure, always tears down.
+- **Lint fixes it found:** `raise ... from None` inside `except` (cleaner tracebacks), `enum.StrEnum` instead of `str, Enum`, long lines. Applied `ruff format` once so style is never discussed in review again.
+- **Why real Postgres in CI, not SQLite:** the CHECK constraint, `ILIKE`, index behaviour and migrations are Postgres-specific; SQLite would pass tests that fail in production.
+- **Why `concurrency: cancel-in-progress`:** pushing twice quickly cancels the older run instead of wasting minutes.
+- **Why a smoke test after the build:** unit tests prove the code; the smoke test proves the *image* starts, migrates an empty database and serves real requests.

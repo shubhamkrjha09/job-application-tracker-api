@@ -59,8 +59,12 @@ def seed(conn, users: int, per_user: int) -> None:
 def measure(conn, runs: int) -> None:
     user_ids = [r[0] for r in conn.execute(text("SELECT id FROM users"))]
     rows = conn.execute(text("SELECT count(*) FROM applications")).scalar()
-    indexes = [r[0] for r in conn.execute(text(
-        "SELECT indexname FROM pg_indexes WHERE tablename = 'applications' ORDER BY 1"))]
+    indexes = [
+        r[0]
+        for r in conn.execute(
+            text("SELECT indexname FROM pg_indexes WHERE tablename = 'applications' ORDER BY 1")
+        )
+    ]
     print(f"rows: {rows:,}  users: {len(user_ids)}  indexes: {', '.join(indexes)}\n")
     for name, sql in QUERIES.items():
         times, plan_top = [], ""
@@ -73,8 +77,10 @@ def measure(conn, runs: int) -> None:
             while node.get("Plans") and node["Node Type"] in ("Limit", "Aggregate"):
                 node = node["Plans"][0]
             plan_top = node["Node Type"] + (f" using {node['Index Name']}" if "Index Name" in node else "")
-        print(f"{name:38s} median {statistics.median(times):7.3f} ms   p95 "
-              f"{sorted(times)[int(len(times) * 0.95) - 1]:7.3f} ms   plan: {plan_top}")
+        print(
+            f"{name:38s} median {statistics.median(times):7.3f} ms   p95 "
+            f"{sorted(times)[int(len(times) * 0.95) - 1]:7.3f} ms   plan: {plan_top}"
+        )
 
 
 def main() -> None:

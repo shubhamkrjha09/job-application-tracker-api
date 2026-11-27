@@ -17,7 +17,7 @@ def register(data: UserCreate, db: Session = Depends(get_db)):
     try:
         return user_service.register(db, data)
     except user_service.EmailAlreadyRegistered:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered") from None
 
 
 @router.post("/login", response_model=Token)

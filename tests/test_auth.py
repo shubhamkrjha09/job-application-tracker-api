@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 
@@ -6,7 +6,9 @@ from app.core.config import settings
 
 
 def test_register_returns_user_without_password(anon_client):
-    response = anon_client.post("/auth/register", json={"email": "New@Example.com", "password": "password123"})
+    response = anon_client.post(
+        "/auth/register", json={"email": "New@Example.com", "password": "password123"}
+    )
     assert response.status_code == 201
     body = response.json()
     assert body["email"] == "new@example.com"  # stored lower-case
@@ -20,11 +22,13 @@ def test_register_duplicate_email_is_409(anon_client):
 
 
 def test_register_rejects_short_password(anon_client):
-    assert anon_client.post("/auth/register", json={"email": "a@example.com", "password": "short"}).status_code == 422
+    response = anon_client.post("/auth/register", json={"email": "a@example.com", "password": "short"})
+    assert response.status_code == 422
 
 
 def test_register_rejects_bad_email(anon_client):
-    assert anon_client.post("/auth/register", json={"email": "not-an-email", "password": "password123"}).status_code == 422
+    response = anon_client.post("/auth/register", json={"email": "not-an-email", "password": "password123"})
+    assert response.status_code == 422
 
 
 def test_login_wrong_password_is_401(anon_client):
@@ -34,7 +38,9 @@ def test_login_wrong_password_is_401(anon_client):
 
 
 def test_login_unknown_email_is_401(anon_client):
-    response = anon_client.post("/auth/login", data={"username": "nobody@example.com", "password": "password123"})
+    response = anon_client.post(
+        "/auth/login", data={"username": "nobody@example.com", "password": "password123"}
+    )
     assert response.status_code == 401
 
 
@@ -55,7 +61,7 @@ def test_garbage_token_is_401(anon_client):
 
 def test_expired_token_is_401(anon_client):
     expired = jwt.encode(
-        {"sub": "1", "exp": datetime.now(timezone.utc) - timedelta(minutes=1)},
+        {"sub": "1", "exp": datetime.now(UTC) - timedelta(minutes=1)},
         settings.jwt_secret,
         algorithm=settings.jwt_algorithm,
     )

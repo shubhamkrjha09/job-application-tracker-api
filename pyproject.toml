@@ -1,0 +1,9 @@
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+# pyflakes, pycodestyle, import order, bugbear, pyupgrade
+select = ["F", "E", "W", "I", "B", "UP"]
+ignore = ["B008"]  # FastAPI uses Depends() in default arguments by design

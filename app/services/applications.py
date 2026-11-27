@@ -56,9 +56,7 @@ def list_applications(
 
 def get_application(db: Session, user_id: int, application_id: int) -> ApplicationDB | None:
     return db.scalar(
-        select(ApplicationDB).where(
-            ApplicationDB.id == application_id, ApplicationDB.user_id == user_id
-        )
+        select(ApplicationDB).where(ApplicationDB.id == application_id, ApplicationDB.user_id == user_id)
     )
 
 

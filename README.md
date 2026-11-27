@@ -1,5 +1,7 @@
 # Job Application Tracker API
 
+[![CI](https://github.com/shubhamkrjha09/job-application-tracker-api/actions/workflows/ci.yml/badge.svg)](https://github.com/shubhamkrjha09/job-application-tracker-api/actions/workflows/ci.yml)
+
 I built this API while learning backend development to prepare for software engineering interviews. I was applying to jobs myself, so I wanted a project that solves a real problem for me: keeping track of where I applied and what stage each application is at.
 
 It lets you add job applications, update their status as they move through the hiring process, filter them by status, and delete them. The data is stored in PostgreSQL and the API is deployed on Render.
@@ -131,8 +133,11 @@ Composite indexes on `(user_id, [status,] created_at, id)` let Postgres read a p
 
 ```bash
 pip install -r requirements-dev.txt
+ruff check . && ruff format --check .
 pytest --cov=app
 ```
+
+**CI (GitHub Actions)** runs on every push to `main` and every pull request: lint and format check, all tests against a real PostgreSQL service (coverage must stay above 90%), `alembic check` to catch models that drifted from the migrations, then it builds the Docker image, starts the Compose stack, and smoke-tests register → login → create → list against the running container.
 
 The tests use a separate `jobtracker_test` database (or `TEST_DATABASE_URL`). The schema is built with the real Alembic migrations, and each test runs in a transaction that is rolled back, so tests never see each other's data. 62 tests, ~98% coverage.
 
