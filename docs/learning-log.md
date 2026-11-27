@@ -17,3 +17,9 @@
 - **Why server defaults for timestamps:** the database sets them, so they are correct even for rows written outside the API, and old rows got values when the column was added.
 - **How I tested the migration:** a DB at 0001 with an existing row → `upgrade head` → row kept and got dates → `alembic check` shows no drift → `downgrade -1` and back up → also built a fresh DB from zero. 8 tests pass.
 - **Interview question to expect:** "Why not let `create_all` handle it?" → it never alters existing tables, so the new columns would never reach production.
+
+## Step 4 — Test foundation
+- **What:** the test DB schema is built once per run by `alembic upgrade head` (not `create_all`), and each test gets a session inside a transaction that is rolled back at the end (`join_transaction_mode="create_savepoint"`, so the app's own `commit()` calls stay inside it). `get_db` is overridden to use that session. Tests split into API tests and service unit tests. 1 → 25 tests, 97% coverage (`pytest --cov=app`).
+- **Why migrations in tests:** if a migration is broken, the tests fail before it ever reaches production.
+- **Why rollback per test:** faster than dropping tables each time, and no test depends on another's data (`test_list_is_empty_at_start` proves it).
+- **Worth saying in an interview:** I test the database CHECK constraint directly, because Pydantic only protects the API path; the database protects every path.
