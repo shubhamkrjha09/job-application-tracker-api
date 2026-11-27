@@ -50,3 +50,14 @@
 - **Why validate the incoming id:** it ends up in logs; a header with a newline could fake extra log lines (log injection).
 - **Bug I found:** Alembic's `fileConfig` disables every logger that already exists, so after migrations ran in the tests, our access logger went silent. Fixed with `disable_existing_loggers=False`.
 - **Health vs. readiness (interview):** this is a combined check. In Kubernetes you'd often split liveness (process alive, no DB) from readiness (can serve traffic, DB ok), so a DB outage doesn't restart every pod.
+
+## Step 8 — Docker
+- **What:** `Dockerfile` (python:3.13-slim, dependencies installed in their own cached layer, runs as non-root `appuser`, HEALTHCHECK on `/health`, start command runs `alembic upgrade head` then `exec uvicorn`). `docker-compose.yml` runs the API with PostgreSQL 16; the API waits for the database's healthcheck; data in a named volume. `.dockerignore` keeps tests, docs, `.env` and `.git` out of the image.
+- **Decisions to explain:**
+  - **Non-root user:** if the app is ever exploited, the attacker isn't root inside the container.
+  - **Requirements copied before the code:** changing a `.py` file doesn't reinstall every package, so rebuilds take seconds.
+  - **`exec uvicorn`:** uvicorn becomes PID 1 and gets the stop signal, so `docker stop` shuts it down cleanly instead of being killed after 10 s.
+  - **Postgres port not published:** only the API container can reach the database.
+  - **`JWT_SECRET` is required** (`${JWT_SECRET:?...}`): Compose refuses to start without it, no insecure default sneaks into a deployment.
+  - **Migrations on startup:** simple and fine for one instance. With several replicas I'd run migrations once as a separate release/job step so two containers don't race.
+- **How I verified without Docker on my laptop:** copied only the files the image contains into a clean folder, ran the exact start command against a brand-new empty database: all 4 migrations ran, then health, register, login, create and list worked, and the HEALTHCHECK command exited 0. The real `docker build` + `docker compose up` runs in CI (Step 9).
