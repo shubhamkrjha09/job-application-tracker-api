@@ -42,3 +42,11 @@
 - **Why limit ≤ 100:** one request can't ask the database for a million rows.
 - **Trade-off I'd mention:** offset pagination is simple but deep pages get slower (`OFFSET 100000` still walks those rows). Keyset pagination (`WHERE (created_at, id) < (:last_created_at, :last_id)`) fixes that; not needed at this size.
 - **Not indexed on purpose:** `company ILIKE '%x%'` can't use a B-tree index. If search got slow I'd add a `pg_trgm` GIN index.
+
+## Step 7 — Errors, request IDs, JSON logs, health check
+- **What:** every error returns `{"error": {code, message, request_id[, details]}}`; middleware gives each request an id (`X-Request-ID`, kept from the caller if it's safe, else generated), logs one JSON line per request with status and `duration_ms`, and turns any unhandled exception into a clean 500. `GET /health` runs `SELECT 1` and returns 503 if the database is down. 51 → 62 tests.
+- **Why request IDs:** a user reports "it failed", gives the id from the error, and one search in the logs shows exactly that request, including the stack trace.
+- **Why JSON logs:** log tools (CloudWatch, Loki, Datadog) can filter by field, e.g. all requests with `status >= 500` or `duration_ms > 500`.
+- **Why validate the incoming id:** it ends up in logs; a header with a newline could fake extra log lines (log injection).
+- **Bug I found:** Alembic's `fileConfig` disables every logger that already exists, so after migrations ran in the tests, our access logger went silent. Fixed with `disable_existing_loggers=False`.
+- **Health vs. readiness (interview):** this is a combined check. In Kubernetes you'd often split liveness (process alive, no DB) from readiness (can serve traffic, DB ok), so a DB outage doesn't restart every pod.
