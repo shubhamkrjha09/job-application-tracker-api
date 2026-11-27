@@ -81,11 +81,14 @@ Make sure PostgreSQL is running and has a database called `jobtracker`. By defau
 export DATABASE_URL="postgresql+psycopg://USER@localhost:5432/jobtracker"
 ```
 
-Then start the server and open http://127.0.0.1:8000/docs:
+Create the tables with the migrations, then start the server and open http://127.0.0.1:8000/docs:
 
 ```bash
+alembic upgrade head
 fastapi dev main.py
 ```
+
+If your database already has the `applications` table from an older version, mark it once with `alembic stamp 0001` and then run `alembic upgrade head`.
 
 ## What I'd add next
 

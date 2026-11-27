@@ -2,11 +2,18 @@
 
 from sqlalchemy.orm import Session
 
-from app.db.models import ApplicationDB
-from app.schemas.application import ApplicationCreate, Status
+from app.db.models import ApplicationDB, ApplicationStatus
+from app.schemas.application import ApplicationCreate, ApplicationUpdate
 
 
-def list_applications(db: Session, status: Status | None = None) -> list[ApplicationDB]:
+def _to_db_values(data: dict) -> dict:
+    # HttpUrl is a pydantic type; the database stores plain text.
+    if data.get("job_url") is not None:
+        data["job_url"] = str(data["job_url"])
+    return data
+
+
+def list_applications(db: Session, status: ApplicationStatus | None = None) -> list[ApplicationDB]:
     query = db.query(ApplicationDB)
     if status is not None:
         query = query.filter(ApplicationDB.status == status)
@@ -14,19 +21,22 @@ def list_applications(db: Session, status: Status | None = None) -> list[Applica
 
 
 def get_application(db: Session, application_id: int) -> ApplicationDB | None:
-    return db.query(ApplicationDB).filter(ApplicationDB.id == application_id).first()
+    return db.get(ApplicationDB, application_id)
 
 
 def create_application(db: Session, data: ApplicationCreate) -> ApplicationDB:
-    row = ApplicationDB(company=data.company, role=data.role, status="Applied")
+    values = _to_db_values(data.model_dump(exclude_none=True))
+    row = ApplicationDB(**values, status=ApplicationStatus.APPLIED)
     db.add(row)
     db.commit()
     db.refresh(row)
     return row
 
 
-def update_status(db: Session, row: ApplicationDB, status: Status) -> ApplicationDB:
-    row.status = status
+def update_application(db: Session, row: ApplicationDB, changes: ApplicationUpdate) -> ApplicationDB:
+    # exclude_unset: a field the client did not send is left as it is.
+    for field, value in _to_db_values(changes.model_dump(exclude_unset=True)).items():
+        setattr(row, field, value)
     db.commit()
     db.refresh(row)
     return row

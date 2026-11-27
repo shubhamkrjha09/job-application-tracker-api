@@ -2,7 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.schemas.application import Application, ApplicationCreate, ApplicationUpdate, Status
+from app.db.models import ApplicationStatus
+from app.schemas.application import Application, ApplicationCreate, ApplicationUpdate
 from app.services import applications as service
 
 router = APIRouter(prefix="/applications", tags=["applications"])
@@ -16,7 +17,7 @@ def _get_or_404(db: Session, application_id: int):
 
 
 @router.get("", response_model=list[Application])
-def list_applications(status: Status | None = None, db: Session = Depends(get_db)):
+def list_applications(status: ApplicationStatus | None = None, db: Session = Depends(get_db)):
     return service.list_applications(db, status)
 
 
@@ -31,9 +32,9 @@ def create_application(data: ApplicationCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/{application_id}", response_model=Application)
-def update_application_status(application_id: int, data: ApplicationUpdate, db: Session = Depends(get_db)):
+def update_application(application_id: int, data: ApplicationUpdate, db: Session = Depends(get_db)):
     row = _get_or_404(db, application_id)
-    return service.update_status(db, row, data.status)
+    return service.update_application(db, row, data)
 
 
 @router.delete("/{application_id}")

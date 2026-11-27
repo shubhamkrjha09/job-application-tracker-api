@@ -10,3 +10,10 @@
 - **Why:** `create_all` only creates missing tables; it can never add a column to an existing one. Any model change would silently break the live database. Migrations are versioned, reviewable, and can be rolled back (`alembic downgrade -1`).
 - **Existing databases (local + Render):** the table is already there, so mark it once with `alembic stamp 0001`, then always run `alembic upgrade head` before starting the app.
 - **Bug I hit:** `requirements.txt` had no newline at the end, so appending a package glued it onto the previous line (`psycopg[binary]==3.3.6pydantic-settings==2.15.0`). Fixed; always end files with a newline.
+
+## Step 2b — Richer data model
+- **What:** `status` is now a Python `Enum` stored as VARCHAR + CHECK constraint; added `applied_on` (defaults to today), `job_url` (validated URL), `notes`, `created_at`, `updated_at`. Migration `0002` changes the table without losing data. PATCH now updates only the fields you send (`model_dump(exclude_unset=True)`), and an empty PATCH is a 422.
+- **Why VARCHAR + CHECK, not a native Postgres ENUM:** adding a value to a native ENUM needs `ALTER TYPE`, which is awkward inside migrations; a CHECK constraint is one line to change. Bad statuses are still rejected by the database, not just by Pydantic.
+- **Why server defaults for timestamps:** the database sets them, so they are correct even for rows written outside the API, and old rows got values when the column was added.
+- **How I tested the migration:** a DB at 0001 with an existing row → `upgrade head` → row kept and got dates → `alembic check` shows no drift → `downgrade -1` and back up → also built a fresh DB from zero. 8 tests pass.
+- **Interview question to expect:** "Why not let `create_all` handle it?" → it never alters existing tables, so the new columns would never reach production.
