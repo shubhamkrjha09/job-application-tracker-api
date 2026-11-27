@@ -100,6 +100,13 @@ Every application belongs to a user, and each user only ever sees their own.
 
 Passwords are hashed with Argon2. Asking for another user's application returns 404, so the API never reveals that it exists. Set `JWT_SECRET` (32+ characters) in every real environment; the app refuses to start with a shorter one.
 
+## Listing, filtering and paging
+
+`GET /applications` returns `{items, total, limit, offset}` and accepts:
+`status`, `company` (case-insensitive search), `sort` (`created_at`, `applied_on`, `company`, prefix `-` for descending; default `-created_at`), `limit` (1–100, default 20) and `offset`.
+
+Composite indexes on `(user_id, [status,] created_at, id)` let Postgres read a page straight from the index: on 100k rows the default page went from 0.50 ms to 0.015 ms (~33×). Details and method in [docs/perf.md](docs/perf.md).
+
 ## Running the tests
 
 ```bash
@@ -107,7 +114,7 @@ pip install -r requirements-dev.txt
 pytest --cov=app
 ```
 
-The tests use a separate `jobtracker_test` database (or `TEST_DATABASE_URL`). The schema is built with the real Alembic migrations, and each test runs in a transaction that is rolled back, so tests never see each other's data. 40 tests, ~98% coverage.
+The tests use a separate `jobtracker_test` database (or `TEST_DATABASE_URL`). The schema is built with the real Alembic migrations, and each test runs in a transaction that is rolled back, so tests never see each other's data. 51 tests, ~98% coverage.
 
 ## What I'd add next
 

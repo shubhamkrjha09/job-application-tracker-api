@@ -49,7 +49,7 @@ def test_filter_by_status(client):
     a = client.post("/applications", json={"company": "A", "role": "B"}).json()
     client.post("/applications", json={"company": "C", "role": "D"})
     client.patch(f"/applications/{a['id']}", json={"status": "Offer"})
-    offers = client.get("/applications", params={"status": "Offer"}).json()
+    offers = client.get("/applications", params={"status": "Offer"}).json()["items"]
     assert [o["company"] for o in offers] == ["A"]
 
 
@@ -63,7 +63,7 @@ def test_root(client):
 
 def test_list_is_empty_at_start(client):
     # Proves rollback isolation: rows created by other tests are not visible here.
-    assert client.get("/applications").json() == []
+    assert client.get("/applications").json()["items"] == []
 
 
 def test_get_by_id(client):

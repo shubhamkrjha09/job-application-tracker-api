@@ -33,7 +33,8 @@ def test_list_filters_by_status(db_session, user):
     a = service.create_application(db_session, user.id, ApplicationCreate(company="A", role="B"))
     service.create_application(db_session, user.id, ApplicationCreate(company="C", role="D"))
     service.update_application(db_session, a, ApplicationUpdate(status="Rejected"))
-    rows = service.list_applications(db_session, user.id, ApplicationStatus.REJECTED)
+    rows, total = service.list_applications(db_session, user.id, ApplicationStatus.REJECTED)
+    assert total == 1
     assert [r.company for r in rows] == ["A"]
 
 
@@ -55,4 +56,4 @@ def test_list_only_returns_own_rows(db_session, user):
     other = user_service.register(db_session, UserCreate(email="other@example.com", password="password123"))
     service.create_application(db_session, user.id, ApplicationCreate(company="Mine", role="B"))
     service.create_application(db_session, other.id, ApplicationCreate(company="Theirs", role="B"))
-    assert [r.company for r in service.list_applications(db_session, user.id)] == ["Mine"]
+    assert [r.company for r in service.list_applications(db_session, user.id)[0]] == ["Mine"]
