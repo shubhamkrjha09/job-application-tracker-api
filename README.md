@@ -1,5 +1,7 @@
 # Job Application Tracker API
 
+[![CI](https://github.com/shubhamkrjha09/job-application-tracker-api/actions/workflows/ci.yml/badge.svg)](https://github.com/shubhamkrjha09/job-application-tracker-api/actions/workflows/ci.yml)
+
 I built this API while learning backend development to prepare for software engineering interviews. I was applying to jobs myself, so I wanted a project that solves a real problem for me: keeping track of where I applied and what stage each application is at.
 
 It lets you add job applications, update their status as they move through the hiring process, filter them by status, and delete them. The data is stored in PostgreSQL and the API is deployed on Render.
@@ -75,20 +77,69 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+### With Docker (easiest)
+
+```bash
+cp .env.example .env        # set JWT_SECRET to 32+ random characters
+docker compose up --build   # API + PostgreSQL; migrations run on startup
+```
+
+Open http://localhost:8000/docs. Data lives in the `pgdata` volume, so it survives restarts (`docker compose down -v` deletes it).
+
+### Without Docker
+
 Make sure PostgreSQL is running and has a database called `jobtracker`. By default the app connects to it on `localhost`. To use a different database, set:
 
 ```bash
 export DATABASE_URL="postgresql+psycopg://USER@localhost:5432/jobtracker"
 ```
 
-Then start the server and open http://127.0.0.1:8000/docs:
+Create the tables with the migrations, then start the server and open http://127.0.0.1:8000/docs:
 
 ```bash
+alembic upgrade head
 fastapi dev main.py
 ```
 
+If your database already has the `applications` table from an older version, mark it once with `alembic stamp 0001` and then run `alembic upgrade head`.
+
+## Accounts and login
+
+Every application belongs to a user, and each user only ever sees their own.
+
+1. `POST /auth/register` with `{"email": "...", "password": "..."}` (password: 8+ characters)
+2. `POST /auth/login` (form fields `username` = your email, `password`) returns a JWT that expires after 30 minutes
+3. Send it as `Authorization: Bearer <token>` on every `/applications` request. In `/docs`, click **Authorize** and log in.
+
+Passwords are hashed with Argon2. Asking for another user's application returns 404, so the API never reveals that it exists. Set `JWT_SECRET` (32+ characters) in every real environment; the app refuses to start with a shorter one.
+
+## Listing, filtering and paging
+
+`GET /applications` returns `{items, total, limit, offset}` and accepts:
+`status`, `company` (case-insensitive search), `sort` (`created_at`, `applied_on`, `company`, prefix `-` for descending; default `-created_at`), `limit` (1–100, default 20) and `offset`.
+
+Composite indexes on `(user_id, [status,] created_at, id)` let Postgres read a page straight from the index: on 100k rows the default page went from 0.50 ms to 0.015 ms (~33×). Details and method in [docs/perf.md](docs/perf.md).
+
+## Errors, logs and health
+
+- **One error shape** for every error:
+  `{"error": {"code": "not_found", "message": "Application not found", "request_id": "..."}}`.
+  Validation errors (422) also list each failing field in `details`. Unexpected errors return a plain 500 and never leak internals; the stack trace goes to the logs.
+- **Request IDs:** every response has an `X-Request-ID` header (a safe incoming one is kept, otherwise generated). The same id is in the error body and in every log line, so one id finds everything about a request.
+- **JSON logs:** one line per request with method, path, status and `duration_ms`. Set `LOG_LEVEL` to change verbosity.
+- **`GET /health`:** 200 `{"status": "ok", "database": "ok"}`, or 503 if the database can't be reached. No login needed, for load balancers and uptime checks.
+
+## Running the tests
+
+```bash
+pip install -r requirements-dev.txt
+ruff check . && ruff format --check .
+pytest --cov=app
+```
+
+**CI (GitHub Actions)** runs on every push to `main` and every pull request: lint and format check, all tests against a real PostgreSQL service (coverage must stay above 90%), `alembic check` to catch models that drifted from the migrations, then it builds the Docker image, starts the Compose stack, and smoke-tests register → login → create → list against the running container.
+
+The tests use a separate `jobtracker_test` database (or `TEST_DATABASE_URL`). The schema is built with the real Alembic migrations, and each test runs in a transaction that is rolled back, so tests never see each other's data. 62 tests, ~98% coverage.
+
 ## What I'd add next
 
-- Automated tests with pytest
-- User accounts with login, so each person sees only their own applications
-- Docker setup
