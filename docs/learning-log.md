@@ -68,3 +68,8 @@
 - **Why real Postgres in CI, not SQLite:** the CHECK constraint, `ILIKE`, index behaviour and migrations are Postgres-specific; SQLite would pass tests that fail in production.
 - **Why `concurrency: cancel-in-progress`:** pushing twice quickly cancels the older run instead of wasting minutes.
 - **Why a smoke test after the build:** unit tests prove the code; the smoke test proves the *image* starts, migrates an empty database and serves real requests.
+
+## Step 10a — Make the live database upgradeable
+- **Problem:** the live Render DB was created by `create_all`, so it has the `applications` table but no Alembic history. `alembic upgrade head` would fail on `0001` ("table already exists"). The usual fix is a manual `alembic stamp 0001` against production, which means handling the production DB URL by hand.
+- **Fix:** `0001` checks `has_table("applications")` and adopts the existing table. Tested by building the schema with the *original app's own code* from `main`, adding a row, then `upgrade head`: all four migrations ran, `alembic check` showed no drift, and a second run was a no-op.
+- **Deploy settings** are in `docs/deploy-render.md`.
