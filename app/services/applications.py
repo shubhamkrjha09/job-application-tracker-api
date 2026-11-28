@@ -50,8 +50,9 @@ def list_applications(
     order = column.desc() if sort.startswith("-") else column.asc()
     # id as a tie-breaker keeps pages stable when many rows share the same sort value.
     tie_breaker = ApplicationDB.id.desc() if sort.startswith("-") else ApplicationDB.id.asc()
-    rows = db.scalars(query.order_by(order, tie_breaker).limit(limit).offset(offset))
-    return list(rows), total
+    rows = list(db.scalars(query.order_by(order, tie_breaker).limit(limit).offset(offset)))
+    db.commit()  # end the read transaction now: frees the connection before the response is built
+    return rows, total
 
 
 def get_application(db: Session, user_id: int, application_id: int) -> ApplicationDB | None:
@@ -65,7 +66,6 @@ def create_application(db: Session, user_id: int, data: ApplicationCreate) -> Ap
     row = ApplicationDB(**values, user_id=user_id, status=ApplicationStatus.APPLIED)
     db.add(row)
     db.commit()
-    db.refresh(row)
     return row
 
 
@@ -74,7 +74,6 @@ def update_application(db: Session, row: ApplicationDB, changes: ApplicationUpda
     for field, value in _to_db_values(changes.model_dump(exclude_unset=True)).items():
         setattr(row, field, value)
     db.commit()
-    db.refresh(row)
     return row
 
 
