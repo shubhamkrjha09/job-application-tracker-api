@@ -2,18 +2,29 @@
 
 [![CI](https://github.com/shubhamkrjha09/job-application-tracker-api/actions/workflows/ci.yml/badge.svg)](https://github.com/shubhamkrjha09/job-application-tracker-api/actions/workflows/ci.yml)
 
-A REST API for tracking job applications: each user signs up, records where they applied, moves applications through `Applied → Interview → Offer / Rejected`, and finds them again by status, company or date. I built it to track my own applications, then took it from a basic CRUD app to a production-style service: migrations, auth, indexes, structured logging, Docker, CI, load testing and a live deployment.
+A deployed FastAPI application for tracking job applications, with JWT authentication, per-user access controls, PostgreSQL migrations, automated tests and CI. Includes documented query benchmarks and connection-pool debugging under load.
 
 **Live API docs:** https://job-application-tracker-api-bh3z.onrender.com/docs
 > Free plan: the first request after a while can take 30–60 s while the server wakes up.
 
 ## Highlights
 
-- **JWT auth with per-user data:** Argon2 password hashing; another user's application returns 404, so ids are never confirmed.
-- **Indexed paging and filtering:** composite indexes cut the list query from **0.50 ms to 0.015 ms on 100k rows** (`EXPLAIN ANALYZE`).
-- **Load-tested:** Locust at 300 concurrent users found a connection-pool exhaustion bug; after the fix, **0 failures in 17,375 requests and 294 req/s** on one worker (was 12.6% failing).
-- **Operable:** one JSON error format with a `request_id`, JSON access logs, `/health` used by Render's health check.
-- **Safe changes:** Alembic migrations run on every deploy; **64 tests (~98% coverage)** against real PostgreSQL; CI lints, tests, checks migrations and smoke-tests the Docker image on every PR.
+- **Auth and access control:** JWT login with Argon2 password hashing. Each user sees only their own applications; another user's application returns 404, so ids are never confirmed.
+- **Query performance:** composite indexes cut the paginated list query from **0.50 ms to 0.015 ms** median database execution time on **100k rows** (`EXPLAIN ANALYZE`, local PostgreSQL). Method in [docs/perf.md](docs/perf.md).
+- **Debugged under load:** a local load test exposed connection-pool exhaustion; the fix is summarised [below](#debugging-under-load-connection-pool-exhaustion).
+- **Tested:** 64 tests against real PostgreSQL (~98% coverage); CI on every pull request.
+- **Operable:** one JSON error format with a `request_id`, JSON access logs, and `/health`, which Render uses as its health check.
+
+## Debugging under load: connection-pool exhaustion
+
+**Test setup (local, not the live deployment):** Apple M5 laptop, one uvicorn worker, local PostgreSQL, Locust with 300 simulated users for 60 s (each registers, logs in, creates 20 applications, then browses with 0.5–2 s think time).
+
+- **Before:** 12.6% of requests failed and many hung for 30 s. Every error was `QueuePool limit of size 5 overflow 10 reached`.
+- **Cause:** requests held a database connection while doing work that didn't need one: hashing passwords, waiting for a worker thread after authentication, and an open transaction left by `refresh()` until cleanup.
+- **Fix:** hash outside the transaction, release the connection right after loading the user, use `INSERT/UPDATE … RETURNING` instead of `refresh()`, end read transactions right after the query, and return 503 + `Retry-After` after a 5 s pool timeout instead of hanging.
+- **After (same test):** 0 failures in 17,375 requests, 294 requests/s, list page p95 20 ms.
+
+These are local results. The live Render deployment (free tier, database in another region) has **not** been load-tested and will be slower in absolute terms. Full tables and method: [docs/perf.md](docs/perf.md).
 
 ## Architecture
 
@@ -88,14 +99,26 @@ fastapi dev main.py
 
 ## Tests and checks
 
+**Run automatically by CI** (GitHub Actions, on every pull request and every push to `main`):
+
+- `ruff` lint and format check
+- 64 tests with `pytest` against a real PostgreSQL service; coverage must stay above 90%
+- `alembic check`: fails if a model changed without a migration
+- Docker image build, then `docker compose up` and a smoke test (register → login → create → list)
+
 ```bash
 ruff check . && ruff format --check .
-pytest --cov=app                              # 64 tests, uses database jobtracker_test
-python -m scripts.benchmark_list_query --seed # index benchmark (use a throwaway DB)
-locust -f loadtest/locustfile.py --host http://127.0.0.1:8000 --headless -u 300 -r 30 -t 60s
+pytest --cov=app        # uses database jobtracker_test
 ```
 
-The test schema is built by the real migrations, and every test runs in a rolled-back transaction. CI runs all of this on every pull request, plus a Docker build and smoke test.
+The test schema is built by the real migrations, and every test runs in a rolled-back transaction.
+
+**Run manually** (not part of CI; use a throwaway database):
+
+```bash
+python -m scripts.benchmark_list_query --seed   # index benchmark, EXPLAIN ANALYZE
+locust -f loadtest/locustfile.py --host http://127.0.0.1:8000 --headless -u 300 -r 30 -t 60s
+```
 
 ## Project structure
 
@@ -109,34 +132,19 @@ app/
   core/         settings, security, errors, logging, middleware
 migrations/     Alembic migrations 0001–0004
 tests/          API, service, auth, paging, error/logging tests
-loadtest/       Locust load test
-scripts/        index benchmark
+loadtest/       Locust load test (manual)
+scripts/        index benchmark (manual)
 docs/           design, performance, deploy notes, learning log
 ```
 
-## Mistakes I made along the way
+## Known limitations
 
-**Three applications with the same id**
-In my first POST endpoint, I let the user send the id. In Swagger the id field was 0 by default, and I clicked Execute a few times without changing it. Three applications ended up with id 0, and when I called GET /applications/0, I only ever got the first one. The others were basically lost. That's when I understood that the user shouldn't decide the id at all. I made a separate model with only company and role, and let the server set the id and the "Applied" status.
+- **No rate limiting on `/auth/*`.** Password hashing is deliberately expensive, so a burst of logins is the easiest way to overload the service.
+- **No metrics or alerting.** Only JSON logs and `/health`; no request-rate, latency or pool-usage dashboards.
+- **Access tokens only.** No refresh tokens, and a token can't be revoked before it expires (30 min).
+- **Offset pagination.** Deep pages get slower; keyset pagination would fix that.
+- **Company search isn't indexed** (`ILIKE '%…%'`); a `pg_trgm` index would be needed at scale.
+- **Free-tier, single-instance hosting.** Render sleeps when idle, Supabase pauses after a week without traffic, and migrations run on startup (fine for one instance, not for several).
+- **The live deployment hasn't been load-tested.** The load-test numbers above are from a local run.
+- **No delete-account endpoint** yet.
 
-**Ids repeating after a delete**
-After that, I used len(applications) + 1 for the next id. It looked fine until I deleted an application from the middle. The list got shorter, so the next new application got an id that already existed. I only noticed because I tested the steps one by one: add, add, delete, add. I changed it to "biggest id + 1", and later PostgreSQL took care of this completely with auto-increment.
-
-**My update worked for id 1 but not id 2**
-This one confused me for a while. Updating application 1 worked, but application 2 kept giving 404 even though it existed. The problem was one indentation level: my "not found" error was inside the for loop, so the loop stopped after checking just the first item. Now when I search through a list, I always check that the "not found" part comes after the loop, not inside it.
-
-**Getting 500 instead of 422**
-I added a rule that the company name can't be empty, but I put it on the wrong Pydantic model. So an empty company didn't get rejected at the start. It went into my code and crashed it, and the API returned 500. Moving the rule to the request model fixed it, and now the user gets a 422 that tells them what's wrong. It made me realise a 500 means my code broke, while a 422 means the user sent bad data, and the user should never see the first one for something like this.
-
-**Everything disappeared on restart**
-For a long time my data was just a Python list, so every time I saved a file and the server reloaded, all my test applications were gone. Moving to PostgreSQL with SQLAlchemy was the hardest part of the project for me, but it was worth it. The first time I stopped the server, started it again, and my data was still there felt really good.
-
-**The load test that broke it** *(later, after the upgrade)*
-At 300 concurrent users, 12.6% of requests failed and many hung for 30 seconds. The logs all said the database connection pool was exhausted. Queries themselves took about 1 ms, so the problem wasn't the database: requests were *holding* connections while doing slow things that didn't need one, like hashing passwords or waiting for a free thread. After fixing it, the same test had 0 failures and 30× the throughput. Lesson: hold a connection only while a query is running. Full story in [docs/perf.md](docs/perf.md).
-
-**My logs went silent in the tests**
-Alembic's logging setup switches off every logger that already exists, so once the tests ran the migrations, my access log stopped writing. I only caught it because a test checked the log line. One flag (`disable_existing_loggers=False`) fixed it.
-
-## What I'd add next
-
-Rate limiting on `/auth/*`, refresh tokens, keyset pagination, a `pg_trgm` index for company search, metrics (request rate, p95, pool usage), and a delete-account endpoint. Reasons in [docs/design.md](docs/design.md#7-what-id-do-next).
