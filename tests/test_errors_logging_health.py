@@ -97,3 +97,20 @@ def test_json_formatter_includes_request_id_and_extras():
     record = logging.makeLogRecord({"name": "t", "levelname": "INFO", "msg": "hi", "path": "/x"})
     entry = json.loads(JsonFormatter().format(record))
     assert entry["message"] == "hi" and entry["path"] == "/x" and "request_id" in entry
+
+
+def test_pool_exhausted_returns_503_with_retry_after(client):
+    from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+
+    def no_free_connection():
+        raise PoolTimeoutError("QueuePool limit reached")
+
+    app.dependency_overrides[get_current_user] = no_free_connection
+    try:
+        response = client.get("/applications")
+    finally:
+        del app.dependency_overrides[get_current_user]
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "2"
+    assert response.json()["error"]["code"] == "service_unavailable"

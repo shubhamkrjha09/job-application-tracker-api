@@ -73,3 +73,12 @@
 - **Problem:** the live Render DB was created by `create_all`, so it has the `applications` table but no Alembic history. `alembic upgrade head` would fail on `0001` ("table already exists"). The usual fix is a manual `alembic stamp 0001` against production, which means handling the production DB URL by hand.
 - **Fix:** `0001` checks `has_table("applications")` and adopts the existing table. Tested by building the schema with the *original app's own code* from `main`, adding a row, then `upgrade head`: all four migrations ran, `alembic check` showed no drift, and a second run was a no-op.
 - **Deploy settings** are in `docs/deploy-render.md`.
+
+## Step 11 — Load test, and the bug it found
+- **What:** a Locust test (`loadtest/locustfile.py`) that behaves like real users. 50 users: fine (p95 29 ms). 300 users: 12.6% of requests failed and many hung 30 s.
+- **How I debugged it:** grouped the server's JSON logs by exception: all 79 were `QueuePool limit ... timeout 30.00`. Then compared server-side `duration_ms` with client latency: the time was spent *inside* the app waiting for a connection, not in queries (they take ~1 ms). Measured Argon2 alone (24 ms; 40 in parallel < 1 s) to rule out "hashing is just slow".
+- **Root cause:** requests held a DB connection while doing things that don't need one: password hashing, waiting for a worker thread between the auth dependency and the route, and an open transaction left by `refresh()` until cleanup ran. 15 connections vs 40 threads: under a burst, all connections end up parked.
+- **Fix:** hash outside the transaction, release the connection after loading the user, `expire_on_commit=False` + `eager_defaults` (RETURNING instead of a second SELECT), end read transactions right after the query, 5 s pool timeout → 503 + Retry-After.
+- **Result:** 0 failures in 17,375 requests, 9.6 → 294 req/s, list p95 20 ms (`docs/perf.md`).
+- **Interview story (STAR):** this is the best one in the project — a real production-style bug found by measuring, debugged from logs, fixed at the root, and verified with the same test.
+- **Lesson:** a connection pool is a shared, tiny resource. Hold a connection only while a query is running.

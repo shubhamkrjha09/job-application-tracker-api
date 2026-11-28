@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.request_context import request_id_var
@@ -43,6 +44,12 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     return error_response(422, "Request validation failed", details=details)
 
 
+async def pool_timeout_handler(request: Request, exc: PoolTimeoutError) -> JSONResponse:
+    # Every database connection is busy: we're overloaded, not broken. Tell the client to retry.
+    return error_response(503, "Service is busy, please retry shortly", headers={"Retry-After": "2"})
+
+
 def register_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(PoolTimeoutError, pool_timeout_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)

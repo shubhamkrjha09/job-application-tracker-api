@@ -23,14 +23,14 @@ def register(data: UserCreate, db: Session = Depends(get_db)):
 @router.post("/login", response_model=Token)
 def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     # OAuth2 password flow: the email goes in the `username` field.
-    user = user_service.authenticate(db, form.username, form.password)
-    if user is None:
+    user_id = user_service.authenticate(db, form.username, form.password)
+    if user_id is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return Token(access_token=create_access_token(user.id))
+    return Token(access_token=create_access_token(user_id))
 
 
 @router.get("/me", response_model=User)
