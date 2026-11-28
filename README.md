@@ -120,6 +120,8 @@ Passwords are hashed with Argon2. Asking for another user's application returns 
 
 Composite indexes on `(user_id, [status,] created_at, id)` let Postgres read a page straight from the index: on 100k rows the default page went from 0.50 ms to 0.015 ms (~33×). Details and method in [docs/perf.md](docs/perf.md).
 
+**Load test (Locust, 300 concurrent users):** 0 failures in 17,375 requests, 294 req/s on one worker, list page p95 20 ms. The first run failed 12.6% of requests; the test exposed requests holding database connections while hashing passwords or waiting for a thread, which is now fixed (story in [docs/perf.md](docs/perf.md)).
+
 ## Errors, logs and health
 
 - **One error shape** for every error:
@@ -139,7 +141,7 @@ pytest --cov=app
 
 **CI (GitHub Actions)** runs on every push to `main` and every pull request: lint and format check, all tests against a real PostgreSQL service (coverage must stay above 90%), `alembic check` to catch models that drifted from the migrations, then it builds the Docker image, starts the Compose stack, and smoke-tests register → login → create → list against the running container.
 
-The tests use a separate `jobtracker_test` database (or `TEST_DATABASE_URL`). The schema is built with the real Alembic migrations, and each test runs in a transaction that is rolled back, so tests never see each other's data. 62 tests, ~98% coverage.
+The tests use a separate `jobtracker_test` database (or `TEST_DATABASE_URL`). The schema is built with the real Alembic migrations, and each test runs in a transaction that is rolled back, so tests never see each other's data. 64 tests, ~98% coverage.
 
 ## What I'd add next
 

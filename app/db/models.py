@@ -14,6 +14,7 @@ class ApplicationStatus(enum.StrEnum):
 
 class UserDB(Base):
     __tablename__ = "users"
+    __mapper_args__ = {"eager_defaults": True}  # INSERT ... RETURNING id, created_at
 
     id = Column(Integer, primary_key=True)
     email = Column(String(320), nullable=False, unique=True)
@@ -23,6 +24,8 @@ class UserDB(Base):
 
 class ApplicationDB(Base):
     __tablename__ = "applications"
+    # INSERT/UPDATE ... RETURNING the server-set columns (id, dates), so no refresh() is needed.
+    __mapper_args__ = {"eager_defaults": True}
     __table_args__ = (
         # Match the list queries: filter by user (and status), newest first, id as tie-breaker.
         # The leading user_id column also serves the foreign key.
