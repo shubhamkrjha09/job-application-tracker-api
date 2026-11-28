@@ -2,43 +2,116 @@
 
 [![CI](https://github.com/shubhamkrjha09/job-application-tracker-api/actions/workflows/ci.yml/badge.svg)](https://github.com/shubhamkrjha09/job-application-tracker-api/actions/workflows/ci.yml)
 
-I built this API while learning backend development to prepare for software engineering interviews. I was applying to jobs myself, so I wanted a project that solves a real problem for me: keeping track of where I applied and what stage each application is at.
-
-It lets you add job applications, update their status as they move through the hiring process, filter them by status, and delete them. The data is stored in PostgreSQL and the API is deployed on Render.
+A REST API for tracking job applications: each user signs up, records where they applied, moves applications through `Applied → Interview → Offer / Rejected`, and finds them again by status, company or date. I built it to track my own applications, then took it from a basic CRUD app to a production-style service: migrations, auth, indexes, structured logging, Docker, CI, load testing and a live deployment.
 
 **Live API docs:** https://job-application-tracker-api-bh3z.onrender.com/docs
+> Free plan: the first request after a while can take 30–60 s while the server wakes up.
 
-> It's on Render's free plan, so the first request after some inactivity can take 30–60 seconds while the server wakes up.
+## Highlights
 
-## What it can do
+- **JWT auth with per-user data:** Argon2 password hashing; another user's application returns 404, so ids are never confirmed.
+- **Indexed paging and filtering:** composite indexes cut the list query from **0.50 ms to 0.015 ms on 100k rows** (`EXPLAIN ANALYZE`).
+- **Load-tested:** Locust at 300 concurrent users found a connection-pool exhaustion bug; after the fix, **0 failures in 17,375 requests and 294 req/s** on one worker (was 12.6% failing).
+- **Operable:** one JSON error format with a `request_id`, JSON access logs, `/health` used by Render's health check.
+- **Safe changes:** Alembic migrations run on every deploy; **64 tests (~98% coverage)** against real PostgreSQL; CI lints, tests, checks migrations and smoke-tests the Docker image on every PR.
 
-- Add, view, update and delete job applications
-- Track each application's status: `Applied`, `Interview`, `Offer`, `Rejected`
-- Filter applications by status, e.g. `/applications?status=Interview`
-- Reject bad input with clear errors (empty company, unknown status → `422`)
-- Return the right status codes (`200`, `201`, `404`, `422`)
-- Keep data safe in PostgreSQL, so nothing is lost when the server restarts
+## Architecture
+
+```mermaid
+flowchart LR
+    C[Client] -->|HTTPS + JWT| R
+    subgraph R[Render web service]
+        M[Middleware<br/>request ID, JSON logs] --> RT[Routes] --> S[Services] --> P[SQLAlchemy pool]
+    end
+    P --> DB[(PostgreSQL<br/>Supabase)]
+    CI[GitHub Actions CI] -->|green PR merged to main| R
+```
+
+Decisions, trade-offs and failure modes: [docs/design.md](docs/design.md) · Performance: [docs/perf.md](docs/perf.md) · Deploy: [docs/deploy-render.md](docs/deploy-render.md)
 
 ## Built with
 
-Python 3.13 · FastAPI · PostgreSQL · SQLAlchemy · Pydantic · Render
+Python 3.13 · FastAPI · PostgreSQL · SQLAlchemy 2 · Alembic · Pydantic · PyJWT · Argon2 · pytest · Locust · Docker · GitHub Actions · Render · Supabase
 
 ## Endpoints
 
-| Method | Endpoint | What it does | Success |
+| Method | Endpoint | What it does | Auth |
 |---|---|---|---|
-| GET | `/applications` | List all applications (optional `?status=`) | 200 |
-| GET | `/applications/{id}` | Get one application | 200 |
-| POST | `/applications` | Add an application | 201 |
-| PATCH | `/applications/{id}` | Update the status | 200 |
-| DELETE | `/applications/{id}` | Delete an application | 200 |
+| POST | `/auth/register` | Create an account | – |
+| POST | `/auth/login` | Get a JWT (form: `username` = email, `password`) | – |
+| GET | `/auth/me` | Current user | ✓ |
+| GET | `/applications` | Your applications, paged: `status`, `company`, `sort`, `limit`, `offset` | ✓ |
+| POST | `/applications` | Add one (`company`, `role`, optional `applied_on`, `job_url`, `notes`) | ✓ |
+| GET | `/applications/{id}` | Get one | ✓ |
+| PATCH | `/applications/{id}` | Update only the fields you send | ✓ |
+| DELETE | `/applications/{id}` | Delete one | ✓ |
+| GET | `/health` | App + database status (200 or 503) | – |
 
-If the id doesn't exist, you get `404`. If the input is invalid, you get `422`.
+In `/docs`, click **Authorize** and log in to try the protected endpoints.
 
-Example: `POST /applications` with `{"company": "Google", "role": "SDE Intern"}` returns:
+Example: `GET /applications?status=Interview&limit=2`
 
 ```json
-{"id": 1, "company": "Google", "role": "SDE Intern", "status": "Applied"}
+{
+  "items": [
+    {"id": 7, "company": "Zepto", "role": "Backend Engineer", "status": "Interview",
+     "applied_on": "2026-11-20", "job_url": "https://example.com/jobs/123", "notes": null,
+     "created_at": "2026-11-20T10:12:00Z", "updated_at": "2026-11-24T09:30:00Z"}
+  ],
+  "total": 1, "limit": 2, "offset": 0
+}
+```
+
+Errors always look like `{"error": {"code": "not_found", "message": "Application not found", "request_id": "..."}}`; a 422 also lists each failing field.
+
+## Run it locally
+
+**With Docker (easiest):**
+
+```bash
+cp .env.example .env        # set JWT_SECRET to 32+ random characters
+docker compose up --build   # API + PostgreSQL; migrations run on startup
+```
+
+Open http://localhost:8000/docs.
+
+**Without Docker** (PostgreSQL running, database `jobtracker`):
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+export DATABASE_URL="postgresql+psycopg://USER@localhost:5432/jobtracker"
+export JWT_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+alembic upgrade head
+fastapi dev main.py
+```
+
+## Tests and checks
+
+```bash
+ruff check . && ruff format --check .
+pytest --cov=app                              # 64 tests, uses database jobtracker_test
+python -m scripts.benchmark_list_query --seed # index benchmark (use a throwaway DB)
+locust -f loadtest/locustfile.py --host http://127.0.0.1:8000 --headless -u 300 -r 30 -t 60s
+```
+
+The test schema is built by the real migrations, and every test runs in a rolled-back transaction. CI runs all of this on every pull request, plus a Docker build and smoke test.
+
+## Project structure
+
+```
+app/
+  api/routes/   HTTP layer: auth, applications, health
+  api/deps.py   current-user dependency (JWT)
+  services/     business rules, no FastAPI imports
+  db/           engine, session, SQLAlchemy models
+  schemas/      Pydantic request/response models
+  core/         settings, security, errors, logging, middleware
+migrations/     Alembic migrations 0001–0004
+tests/          API, service, auth, paging, error/logging tests
+loadtest/       Locust load test
+scripts/        index benchmark
+docs/           design, performance, deploy notes, learning log
 ```
 
 ## Mistakes I made along the way
@@ -58,90 +131,12 @@ I added a rule that the company name can't be empty, but I put it on the wrong P
 **Everything disappeared on restart**
 For a long time my data was just a Python list, so every time I saved a file and the server reloaded, all my test applications were gone. Moving to PostgreSQL with SQLAlchemy was the hardest part of the project for me, but it was worth it. The first time I stopped the server, started it again, and my data was still there felt really good.
 
-## Project structure
+**The load test that broke it** *(later, after the upgrade)*
+At 300 concurrent users, 12.6% of requests failed and many hung for 30 seconds. The logs all said the database connection pool was exhausted. Queries themselves took about 1 ms, so the problem wasn't the database: requests were *holding* connections while doing slow things that didn't need one, like hashing passwords or waiting for a free thread. After fixing it, the same test had 0 failures and 30× the throughput. Lesson: hold a connection only while a query is running. Full story in [docs/perf.md](docs/perf.md).
 
-```
-main.py        # API endpoints
-models.py      # Pydantic models (what the API accepts and returns)
-db_models.py   # SQLAlchemy table definition
-database.py    # Database connection and sessions
-```
-
-## Run it locally
-
-```bash
-git clone https://github.com/shubhamkrjha09/job-application-tracker-api.git
-cd job-application-tracker-api
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-```
-
-### With Docker (easiest)
-
-```bash
-cp .env.example .env        # set JWT_SECRET to 32+ random characters
-docker compose up --build   # API + PostgreSQL; migrations run on startup
-```
-
-Open http://localhost:8000/docs. Data lives in the `pgdata` volume, so it survives restarts (`docker compose down -v` deletes it).
-
-### Without Docker
-
-Make sure PostgreSQL is running and has a database called `jobtracker`. By default the app connects to it on `localhost`. To use a different database, set:
-
-```bash
-export DATABASE_URL="postgresql+psycopg://USER@localhost:5432/jobtracker"
-```
-
-Create the tables with the migrations, then start the server and open http://127.0.0.1:8000/docs:
-
-```bash
-alembic upgrade head
-fastapi dev main.py
-```
-
-If your database already has the `applications` table from an older version, mark it once with `alembic stamp 0001` and then run `alembic upgrade head`.
-
-## Accounts and login
-
-Every application belongs to a user, and each user only ever sees their own.
-
-1. `POST /auth/register` with `{"email": "...", "password": "..."}` (password: 8+ characters)
-2. `POST /auth/login` (form fields `username` = your email, `password`) returns a JWT that expires after 30 minutes
-3. Send it as `Authorization: Bearer <token>` on every `/applications` request. In `/docs`, click **Authorize** and log in.
-
-Passwords are hashed with Argon2. Asking for another user's application returns 404, so the API never reveals that it exists. Set `JWT_SECRET` (32+ characters) in every real environment; the app refuses to start with a shorter one.
-
-## Listing, filtering and paging
-
-`GET /applications` returns `{items, total, limit, offset}` and accepts:
-`status`, `company` (case-insensitive search), `sort` (`created_at`, `applied_on`, `company`, prefix `-` for descending; default `-created_at`), `limit` (1–100, default 20) and `offset`.
-
-Composite indexes on `(user_id, [status,] created_at, id)` let Postgres read a page straight from the index: on 100k rows the default page went from 0.50 ms to 0.015 ms (~33×). Details and method in [docs/perf.md](docs/perf.md).
-
-**Load test (Locust, 300 concurrent users):** 0 failures in 17,375 requests, 294 req/s on one worker, list page p95 20 ms. The first run failed 12.6% of requests; the test exposed requests holding database connections while hashing passwords or waiting for a thread, which is now fixed (story in [docs/perf.md](docs/perf.md)).
-
-## Errors, logs and health
-
-- **One error shape** for every error:
-  `{"error": {"code": "not_found", "message": "Application not found", "request_id": "..."}}`.
-  Validation errors (422) also list each failing field in `details`. Unexpected errors return a plain 500 and never leak internals; the stack trace goes to the logs.
-- **Request IDs:** every response has an `X-Request-ID` header (a safe incoming one is kept, otherwise generated). The same id is in the error body and in every log line, so one id finds everything about a request.
-- **JSON logs:** one line per request with method, path, status and `duration_ms`. Set `LOG_LEVEL` to change verbosity.
-- **`GET /health`:** 200 `{"status": "ok", "database": "ok"}`, or 503 if the database can't be reached. No login needed, for load balancers and uptime checks.
-
-## Running the tests
-
-```bash
-pip install -r requirements-dev.txt
-ruff check . && ruff format --check .
-pytest --cov=app
-```
-
-**CI (GitHub Actions)** runs on every push to `main` and every pull request: lint and format check, all tests against a real PostgreSQL service (coverage must stay above 90%), `alembic check` to catch models that drifted from the migrations, then it builds the Docker image, starts the Compose stack, and smoke-tests register → login → create → list against the running container.
-
-The tests use a separate `jobtracker_test` database (or `TEST_DATABASE_URL`). The schema is built with the real Alembic migrations, and each test runs in a transaction that is rolled back, so tests never see each other's data. 64 tests, ~98% coverage.
+**My logs went silent in the tests**
+Alembic's logging setup switches off every logger that already exists, so once the tests ran the migrations, my access log stopped writing. I only caught it because a test checked the log line. One flag (`disable_existing_loggers=False`) fixed it.
 
 ## What I'd add next
 
+Rate limiting on `/auth/*`, refresh tokens, keyset pagination, a `pg_trgm` index for company search, metrics (request rate, p95, pool usage), and a delete-account endpoint. Reasons in [docs/design.md](docs/design.md#7-what-id-do-next).
