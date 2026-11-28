@@ -57,3 +57,12 @@ def test_list_only_returns_own_rows(db_session, user):
     service.create_application(db_session, user.id, ApplicationCreate(company="Mine", role="B"))
     service.create_application(db_session, other.id, ApplicationCreate(company="Theirs", role="B"))
     assert [r.company for r in service.list_applications(db_session, user.id)[0]] == ["Mine"]
+
+
+def test_authenticate_returns_user_id_only_for_right_password(db_session, user):
+    from app.services import users as user_service
+
+    assert user_service.authenticate(db_session, "svc@example.com", "password123") == user.id
+    assert user_service.authenticate(db_session, "SVC@example.com", "password123") == user.id
+    assert user_service.authenticate(db_session, "svc@example.com", "wrong-password") is None
+    assert user_service.authenticate(db_session, "nobody@example.com", "password123") is None
