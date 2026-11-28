@@ -82,3 +82,8 @@
 - **Result:** 0 failures in 17,375 requests, 9.6 → 294 req/s, list p95 20 ms (`docs/perf.md`).
 - **Interview story (STAR):** this is the best one in the project — a real production-style bug found by measuring, debugged from logs, fixed at the root, and verified with the same test.
 - **Lesson:** a connection pool is a shared, tiny resource. Hold a connection only while a query is running.
+
+## Step 12 — README and design doc
+- **What:** rewrote the README for a reader who has 2 minutes: what it is, highlights with real numbers, an architecture diagram (Mermaid, renders on GitHub), endpoints, how to run, how it's tested, and my "mistakes" stories. Added `docs/design.md`: scope, architecture, data model (ER diagram), a decisions/trade-offs table, failure modes, testing/delivery, and what I'd do next.
+- **Why a design doc:** it's what a team reviews *before* code. In interviews it gives me a script for "walk me through your project": problem → architecture → three trade-offs → one hard bug → what's next.
+- **Practise out loud:** pick any row of the trade-offs table and explain the alternative and why I didn't choose it.
